@@ -13,7 +13,7 @@ secondaryBackgroundColor = "#30223c"
 textColor = "#ddd5e7"
 
 [server]
-maxUploadSize = 30
+maxUploadSize = 2048
 enableXsrfProtection = true
 enableCORS = true
 
@@ -22,3 +22,4 @@ gatherUsageStats = false
 
 [client]
 toolbarMode = "minimal"
+

@@ -113,7 +113,11 @@ python manage.py reset-admin your_admin_name
 
 ## الحدود والتحقق
 
-8 ميجابايت لكل مرفق، و30 ميجابايت لحالة العمل النصية ونسخة الاستيراد، و20 ورقة / 5000 صف / 60 عمودًا لكل Excel. Object Storage يفصل حجم الأصول عن حالة العمل؛ النصوص المحررة والجداول تبقى ضمن حد 30 ميجابايت. جداول الحسابات ومحادثات AI مستقلة عن هذا الحد، وتستهلك حصة التخزين في حساب Neon.
+أزيل حد 8 ميجابايت للأصل وحدّا 200 ملف و64 ميجابايت لدفعة المجلد، وحد عدد ملفات المكتبة ومجلداتها. سقف نقل Streamlit الفعلي مضبوط على 2048 ميجابايت لكل ملف في `app.py` و`.streamlit/config.toml`؛ ليس رفعًا غير محدود فعليًا، فالذاكرة وسعة الاستضافة وخطة Neon تبقى حدودًا تشغيلية.
+
+مع Object Storage تُرفع الأصول مباشرة دون نسخ base64 داخل حالة العمل، ويستخدم boto3 رفع الأجزاء للملفات الكبيرة. التنزيل ابتداءً من 16 ميجابايت يستخدم رابط GET خاصًا موقّعًا لمدة 5 دقائق بعد التحقق من الجلسة الحالية؛ يلزم إعادة فتح مساحة الملف لتجديد رابط انتهت صلاحيته. لا تدخل الملفات الأكبر من 8 ميجابايت ذاكرة التخزين المؤقت للأصول، ولا تتغير صلاحيات الأعضاء أو إدارة الأصول.
+
+حدود المعاينة مستقلة عن حفظ الأصل: 32 ميجابايت للمعالجة التلقائية، و20 ورقة / 5000 صف / 60 عمودًا للتحرير. عند تجاوز نطاق المعاينة تُحفظ الملفات المرفوعة من المكتبة كمرفقات أصلية كاملة للتنزيل بدل رفض الرفع. حالة العمل النصية ونسخ JSON تظل ضمن 30 ميجابايت؛ هذا الحد لا يشمل الأصول المنفصلة في Object Storage. جداول الحسابات ومحادثات AI مستقلة عن هذا الحد، وتستهلك حصة التخزين في حساب Neon.
 
 تفتح الملفات المرفوعة على «معاينة الأصل» أولًا. يحوّل LibreOffice ملفات DOCX وXLSX وXLSM وXLS إلى معاينة PDF داخل الخادم، ويُرفق `packages.txt` لتثبيت المحرك والخطوط على Streamlit Cloud. تُحذف ملفات التحويل المؤقتة بعد المعالجة؛ لا يُستبدل الأصل ولا تُنشأ له روابط عامة. قد تختلف الخطوط غير المثبتة أو بعض ميزات Office المتقدمة عن تطبيق Microsoft الأصلي.
 
@@ -133,3 +137,4 @@ python -m pytest -q
 مراجع رسمية: [نشر Streamlit](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy)، [المتطلبات](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/app-dependencies)، [Secrets](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)، [PDF](https://docs.streamlit.io/develop/api-reference/media/st.pdf)، [تنظيم العمل في Linear](https://linear.app/features).
 
 Neon: [Object Storage](https://neon.com/docs/storage/get-started)، [AI Gateway](https://neon.com/docs/ai-gateway/overview)، [مفاتيح البوابة](https://neon.com/docs/ai-gateway/authentication)، [النماذج والفوترة](https://neon.com/docs/ai-gateway/models).
+

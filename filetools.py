@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import csv
 import io
+import json
 import re
 import zipfile
 from datetime import date, datetime
@@ -18,8 +19,11 @@ from openpyxl.styles import Font, PatternFill, Alignment
 
 from workspace import WorkspaceError, STATUSES, PRIORITIES, now_iso, uid
 from contacttools import task_contact_names
+from file_policy import MAX_PREVIEW_INPUT, MAX_PREVIEW_DATA, MAX_PREVIEW_TEXT
 
-MAX_FILE = 8 * 1024 * 1024
+
+class PreviewLimit(WorkspaceError):
+    """The original is valid to store, but is too costly to extract inline."""
 
 
 class PlainText(HTMLParser):
@@ -53,7 +57,7 @@ def plain_text(content):
 def check_archive(raw):
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         if len(archive.infolist()) > 5000 or sum(x.file_size for x in archive.infolist()) > 50 * 1024 * 1024:
-            raise WorkspaceError("الملف المضغوط داخليًا أكبر من حد المعالجة (50 ميجابايت).")
+            raise PreviewLimit("الملف المضغوط داخليًا أكبر من حد المعالجة (50 ميجابايت).")
 
 
 def cell_text(value):
@@ -64,14 +68,25 @@ def cell_text(value):
     return str(value)
 
 
-def parse_upload(filename, raw, project_id, *, allow_attachment=False):
-    if len(raw) > MAX_FILE:
-        raise WorkspaceError("الحد الأقصى لكل ملف 8 ميجابايت.")
+def parse_upload(filename, raw, project_id, *, allow_attachment=False, keep_original=True):
     suffix = Path(filename).suffix.lower()
     record = {"id": uid("f_"), "title": Path(filename).name, "projectId": project_id, "starred": False,
-              "comments": [], "blob": base64.b64encode(raw).decode(), "originalName": Path(filename).name,
+              "comments": [], "originalName": Path(filename).name,
               "size": len(raw), "updatedAt": now_iso(), "legacy": False}
+    if keep_original:
+        record["blob"] = base64.b64encode(raw).decode()
+    preview_bytes = 0
+
+    def append_row(rows, row):
+        nonlocal preview_bytes
+        preview_bytes += sum(len(value.encode("utf-8")) + 8 for value in row) + 2
+        if preview_bytes > MAX_PREVIEW_DATA:
+            raise PreviewLimit("بيانات المعاينة أكبر من نطاق التحرير داخل المنصة.")
+        rows.append(row)
+
     try:
+        if len(raw) > MAX_PREVIEW_INPUT:
+            raise PreviewLimit("حجم الملف أكبر من نطاق المعاينة التلقائية.")
         from image_tools import IMAGE_SUFFIXES, image_info
         if suffix in IMAGE_SUFFIXES:
             record.update(type="image", text="", imageInfo=image_info(raw))
@@ -82,7 +97,7 @@ def parse_upload(filename, raw, project_id, *, allow_attachment=False):
                 if not book.worksheets:
                     raise WorkspaceError("لا يتضمن ملف Excel ورقة بيانات قابلة للقراءة.")
                 if len(book.worksheets) > 20:
-                    raise WorkspaceError("الحد الأقصى 20 ورقة داخل ملف Excel.")
+                    raise PreviewLimit("الحد الأقصى 20 ورقة داخل ملف Excel.")
                 sheets = []
                 for sheet in book.worksheets:
                     # Valid XLSX producers may omit <dimension>, or save stale bounds.
@@ -91,13 +106,13 @@ def parse_upload(filename, raw, project_id, *, allow_attachment=False):
                     rows = []
                     for index, values in enumerate(sheet.iter_rows(values_only=True), 1):
                         if index > 5000:
-                            raise WorkspaceError("الحد الأقصى للتحرير 5000 صف و60 عمودًا لكل ورقة.")
+                            raise PreviewLimit("الحد الأقصى للتحرير 5000 صف و60 عمودًا لكل ورقة.")
                         row = [cell_text(v) for v in values]
                         while row and row[-1] == "":
                             row.pop()
                         if len(row) > 60:
-                            raise WorkspaceError("الحد الأقصى للتحرير 5000 صف و60 عمودًا لكل ورقة.")
-                        rows.append(row or [""])
+                            raise PreviewLimit("الحد الأقصى للتحرير 5000 صف و60 عمودًا لكل ورقة.")
+                        append_row(rows, row or [""])
                     while rows and all(value == "" for value in rows[-1]):
                         rows.pop()
                     sheets.append({"name": sheet.title, "rows": rows or [[""]]})
@@ -109,11 +124,11 @@ def parse_upload(filename, raw, project_id, *, allow_attachment=False):
             book = xlrd.open_workbook(file_contents=raw, on_demand=True)
             try:
                 if book.nsheets > 20:
-                    raise WorkspaceError("الحد الأقصى 20 ورقة داخل ملف Excel.")
+                    raise PreviewLimit("الحد الأقصى 20 ورقة داخل ملف Excel.")
                 sheets = []
                 for sheet in book.sheets():
                     if sheet.nrows > 5000 or sheet.ncols > 60:
-                        raise WorkspaceError("الحد الأقصى للتحرير 5000 صف و60 عمودًا لكل ورقة.")
+                        raise PreviewLimit("الحد الأقصى للتحرير 5000 صف و60 عمودًا لكل ورقة.")
                     rows = []
                     for r in range(sheet.nrows):
                         row = []
@@ -122,7 +137,7 @@ def parse_upload(filename, raw, project_id, *, allow_attachment=False):
                             value = xlrd.xldate_as_datetime(cell.value,book.datemode) if cell.ctype == xlrd.XL_CELL_DATE else cell.value
                             if isinstance(value,float) and value.is_integer(): value = int(value)
                             row.append(cell_text(value))
-                        rows.append(row)
+                        append_row(rows, row)
                     sheets.append({"name":sheet.name,"rows":rows or [[""]]})
                 record.update(type="sheet",sheets=sheets)
             finally:
@@ -133,9 +148,11 @@ def parse_upload(filename, raw, project_id, *, allow_attachment=False):
                 dialect = csv.Sniffer().sniff(text[:8192],delimiters=",;\t")
             except csv.Error:
                 dialect = csv.excel_tab if suffix == ".tsv" else csv.excel
-            rows = list(csv.reader(io.StringIO(text),dialect))
-            if len(rows) > 5000 or any(len(r) > 60 for r in rows):
-                raise WorkspaceError("الحد الأقصى 5000 صف و60 عمودًا.")
+            rows = []
+            for row in csv.reader(io.StringIO(text), dialect):
+                if len(rows) >= 5000 or len(row) > 60:
+                    raise PreviewLimit("الحد الأقصى 5000 صف و60 عمودًا.")
+                append_row(rows, row)
             record.update(type="sheet", sheets=[{"name": "البيانات", "rows": rows or [[""]]}])
         elif suffix == ".docx":
             check_archive(raw)
@@ -158,6 +175,16 @@ def parse_upload(filename, raw, project_id, *, allow_attachment=False):
             record.update(type="attachment", text="")
         else:
             raise WorkspaceError("الصيغ المدعومة: DOCX وXLSX وXLSM وXLS وCSV وTSV وPDF وTXT وMD وHTML. حوّل ملفات DOC القديمة إلى DOCX أولًا.")
+        if len(record.get("text", "")) > MAX_PREVIEW_TEXT:
+            record["text"] = record["text"][:MAX_PREVIEW_TEXT]
+            record["previewLimited"] = True
+        if len(json.dumps({k: record[k] for k in ("text", "sheets") if k in record}, ensure_ascii=False).encode()) > MAX_PREVIEW_DATA:
+            raise PreviewLimit("بيانات المعاينة أكبر من نطاق التحرير داخل المنصة.")
+    except PreviewLimit:
+        if not allow_attachment:
+            raise
+        record.pop("sheets", None)
+        record.update(type="attachment", text="", previewLimited=True)
     except WorkspaceError:
         raise
     except Exception:
@@ -227,3 +254,4 @@ def tasks_excel(state):
                      task.get("dueTime", ""), task.get("reminderMinutes", 15) if task.get("reminderEnabled") else "غير مفعّل",
                      task.get("estimatedMinutes", 30), task_contact_names(task, state["stakeholders"]), task.get("notes", "")])
     return sheet_bytes([{"name": "المهام", "rows": rows}])
+

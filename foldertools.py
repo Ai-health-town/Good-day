@@ -6,10 +6,7 @@ import hashlib
 import re
 import unicodedata
 
-MAX_FOLDERS = 1000
 MAX_DEPTH = 12
-MAX_UPLOADS = 200
-MAX_BATCH_BYTES = 64 * 1024 * 1024
 
 
 def folder_name(value):
@@ -54,8 +51,8 @@ def folder_labels(folders, projects=()):
 
 def validate_filing(state):
     folders = state.get("folders", [])
-    if not isinstance(folders, list) or len(folders) > MAX_FOLDERS:
-        raise ValueError("تجاوزت المكتبة الحد الأقصى للمجلدات.")
+    if not isinstance(folders, list):
+        raise ValueError("قائمة المجلدات غير صالحة.")
     projects = {p["id"] for p in state["projects"]}
     index, names = {}, set()
     for folder in folders:
@@ -89,14 +86,16 @@ def validate_filing(state):
             raise ValueError("مجلد الملف لم يعد موجودًا أو يتبع مشروعًا آخر؛ حدّث الصفحة.")
 
 
-def prepare_uploads(uploads, project_id, *, directory=False):
-    """Bound the batch before parsing; retain supported previews and other originals."""
+def prepare_uploads(uploads, project_id, *, directory=False, storage=None):
+    """Keep folder paths; stage cloud originals one at a time, without base64 copies.
+
+    The caller must authorize uploads before providing a private storage client.
+    Store.add_files rechecks the live session before committing the batch.
+    """
     from filetools import parse_upload
     from workspace import WorkspaceError
-    records, total, ignored = [], 0, 0
-    for number, (path, raw) in enumerate(uploads, 1):
-        if number > MAX_UPLOADS:
-            raise WorkspaceError(f"ارفع حتى {MAX_UPLOADS} ملف في الدفعة الواحدة.")
+    records, ignored = [], 0
+    for path, raw in uploads:
         try:
             parts = upload_path(path)
         except ValueError as exc:
@@ -106,11 +105,10 @@ def prepare_uploads(uploads, project_id, *, directory=False):
         if parts[-1] in (".DS_Store", "Thumbs.db", "desktop.ini") or "__MACOSX" in parts or parts[-1].startswith("._"):
             ignored += 1
             continue
-        total += len(raw)
-        if total > MAX_BATCH_BYTES:
-            raise WorkspaceError("حجم الدفعة يتجاوز 64 ميجابايت؛ قسّم المجلد إلى دفعات أصغر.")
         try:
-            record = parse_upload(parts[-1], raw, project_id, allow_attachment=True)
+            record = parse_upload(parts[-1], raw, project_id, allow_attachment=True, keep_original=storage is None)
+            if storage:
+                record = storage.externalize(record, raw=raw)
         except WorkspaceError as exc:
             raise WorkspaceError(parts[-1] + ": " + str(exc)) from None
         record["uploadPath"] = "/".join(parts[:-1]) if directory else ""
@@ -143,3 +141,4 @@ def rehome_folders(state, source_id, target_id):
                 folder["name"] = original[:165] + f" ({number})"
                 number += 1
             occupied.add(folder["name"].casefold())
+

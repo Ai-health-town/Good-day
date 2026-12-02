@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 from filetools import docx_bytes, file_sheets, file_text, sheet_bytes
+from image_tools import file_kind
 from contacttools import phone_parts, phone_html, matches_contact, contact_emails, task_contact_ids
 from foldertools import folder_labels
 from task_schedule import REMINDER_OPTIONS, DAY_PERIODS, ScheduleError, clock_parts, clock_value
@@ -405,7 +406,15 @@ def edit_file(store, token, state, actor, original):
     else:
         st.subheader(record["title"])
     has_original = bool(record.get("blob") or record.get("object"))
-    if has_original:
+    from file_policy import DIRECT_DOWNLOAD_MIN, MAX_PREVIEW_INPUT
+    original_size = record.get("object", {}).get("size", record.get("size", 0))
+    if has_original and record.get("object") and original_size >= DIRECT_DOWNLOAD_MIN:
+        try:
+            url = store.file_download_url(token, record["id"])
+            st.link_button("تنزيل الملف الأصلي", url, width="stretch")
+        except WorkspaceError as exc:
+            st.warning(str(exc))
+    elif has_original:
         # Store.file_bytes performs its own live authorization on download.
         st.download_button("تنزيل الملف الأصلي", lambda: store.file_bytes(token, record["id"]),
                            file_name=Path(record.get("originalName", record["title"])).name, width="stretch", on_click="ignore")
@@ -415,7 +424,11 @@ def edit_file(store, token, state, actor, original):
     mode = st.segmented_control("مساحة الملف",modes,default=modes[0],selection_mode="single",
                                 key="file_mode_" + record["id"],width="stretch",label_visibility="collapsed") or modes[0]
     original_bytes = None
-    needs_source = mode == "معاينة الأصل" or (mode == "نسخة العمل" and record.get("type") == "sheet" and
+    limited_preview = record.get("previewLimited") or original_size > MAX_PREVIEW_INPUT
+    if mode == "معاينة الأصل" and limited_preview:
+        st.info("الأصل محفوظ كاملًا. نزّله لعرضه بالتطبيق المناسب؛ نسخة العمل متاحة للملاحظات.")
+        return
+    needs_source = (mode == "معاينة الأصل" and file_kind(record) != "attachment") or (mode == "نسخة العمل" and record.get("type") == "sheet" and
                                              Path(record.get("originalName", "")).suffix.lower() in (".xlsx", ".xlsm"))
     if has_original and needs_source:
         try:
@@ -603,4 +616,5 @@ def activity_page(store, token):
     if records:
         frame = pd.DataFrame(records).drop(columns="id").rename(columns={"at": "الوقت", "actor": "المنفذ", "action": "الإجراء", "detail": "التفاصيل"})
         st.dataframe(frame, hide_index=True, width="stretch")
+
 

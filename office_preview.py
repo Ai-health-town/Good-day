@@ -18,9 +18,11 @@ from defusedxml.ElementTree import fromstring
 from pypdf import PdfReader
 
 from workspace import WorkspaceError
+from file_policy import MAX_PREVIEW_INPUT
 
 OFFICE_TYPES = {".docx", ".xlsx", ".xlsm", ".xls"}
-MAX_INPUT = 8 * 1024 * 1024
+
+MAX_INPUT = MAX_PREVIEW_INPUT
 MAX_OUTPUT = 20 * 1024 * 1024
 MAX_PAGES = 120
 _CONVERSION = threading.BoundedSemaphore(1)
@@ -182,3 +184,4 @@ def render_office(raw, suffix):
             return OfficePreview(pdf, workbook, pages, disabled)
     finally:
         _CONVERSION.release()
+

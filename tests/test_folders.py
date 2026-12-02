@@ -59,8 +59,8 @@ def test_folder_batch_failure_leaves_no_partial_files_folders_or_revision(worksp
     with pytest.raises(WorkspaceError):
         store.add_files(token, records, deduplicate=True)
     assert store.read(token) == before
-    with pytest.raises(WorkspaceError, match="200"):
-        prepare_uploads(((f"f{i}.txt", b"x") for i in range(201)), "p_general")
+    records, ignored = prepare_uploads(((f"f{i}.txt", b"x") for i in range(201)), "p_general")
+    assert len(records) == 201 and ignored == 0
 
 
 def test_existing_file_can_move_and_rename_without_touching_original_or_links(workspace):
@@ -265,7 +265,7 @@ else:
     element(app.radio, "طريقة الرفع").set_value("مجلد كامل").run()
     healthy(app)
     assert app.get("file_uploader")[0].proto.accept_directory
-    assert app.get("file_uploader")[0].proto.max_upload_size_mb == 8
+    assert app.get("file_uploader")[0].proto.max_upload_size_mb == 2048
     assert element(app.selectbox, "المجلد").value == folder["id"]
 
 
@@ -290,3 +290,4 @@ def test_library_and_contacts_paging_reaches_all_results_and_resets_filtered_pag
     element(app.text_input, "بحث في دليل الجهات والأشخاص").set_value("جهة 00").run()
     healthy(app)
     assert len([b for b in app.button if b.label == "عرض وتعديل"]) == 1
+

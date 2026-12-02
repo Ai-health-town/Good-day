@@ -91,7 +91,9 @@ def test_abdullah_has_member_editing_and_file_deletion_without_admin_access(work
     store.put(token, "tasks", task("member-task"))
     store.put(token, "messages", {"id": "own-message", "text": "رسالتي", "projectId": "p_general"})
     store.remove(token, "messages", "own-message", 1)
-    for collection, target in [("tasks", "linked-task"), ("projects", "p_general"), ("messages", "linked-message")]:
+    # Abdullah's separately granted task-deletion permission stays intact.
+    store.remove(token, "tasks", "member-task", 1)
+    for collection, target in [("projects", "p_general"), ("messages", "linked-message")]:
         with pytest.raises(Forbidden): store.remove(token, collection, target, 1)
     for permission in ("manage", "admin"):
         with pytest.raises(Forbidden): store.require(store.actor(token), permission)
@@ -128,3 +130,4 @@ def test_text_editing_and_comments_do_not_download_the_original(workspace, monke
     app = file_dialog(store, owner, monkeypatch, mode)
     healthy(app)
     assert any(b.label == "تنزيل الملف الأصلي" for b in app.get("download_button"))
+

@@ -24,8 +24,8 @@ def file_kind(record):
 
 
 def image_info(raw):
-    if not isinstance(raw, bytes) or not raw or len(raw) > 8 * 1024 * 1024:
-        raise WorkspaceError("الصورة فارغة أو تتجاوز 8 ميجابايت.")
+    if not isinstance(raw, bytes) or not raw:
+        raise WorkspaceError("الصورة فارغة أو غير صالحة.")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
@@ -76,3 +76,4 @@ def prepare_image(raw):
                     image.close()
     except Exception:
         raise WorkspaceError("تعذّر تجهيز معاينة الصورة. يمكنك تنزيل الأصل لفتحه.") from None
+

@@ -16,6 +16,7 @@ import streamlit as st
 
 from workspace import Store, WorkspaceError, Forbidden, Conflict, ROLES, STATUSES, PRIORITIES, now_iso, today_iso, morning_brief, uid
 from filetools import file_text, parse_upload, docx_bytes, tasks_excel
+from file_policy import UPLOAD_LIMIT_MB
 from contacttools import task_contact_names
 from foldertools import folder_labels, prepare_uploads
 from image_tools import file_kind
@@ -162,9 +163,9 @@ def upload_dialog(store, token, state, folder_id=""):
     with st.form("upload_batch_" + str(generation)):
         uploaded = st.file_uploader("اختر المجلد من جهازك" if directory else "المستندات والجداول والمرفقات",
                                     accept_multiple_files="directory" if directory else True,
-                                    max_upload_size=8,
+                                    max_upload_size=UPLOAD_LIMIT_MB,
                                     key="uploads_" + str(generation) + ("_directory" if directory else "_files"))
-        st.caption("حتى 200 ملف في الدفعة، و8 ميجابايت للملف. تُحفظ الأصول والمجلدات الفرعية؛ تتوفر معاينة للصيغ المدعومة وبقية المرفقات للتنزيل.")
+        st.caption("ارفع ملفاتك أو مجلدًا كاملًا مع مجلداته الفرعية. تُحفظ الأصول كاملة، وتُجهّز المعاينة بحسب نوع الملف وحجمه.")
         submit = st.form_submit_button("حفظ الملفات في المكتبة", type="primary", width="stretch")
     if submit:
         if not uploaded:
@@ -172,7 +173,9 @@ def upload_dialog(store, token, state, folder_id=""):
             return
         try:
             with st.spinner("يحفظ الملفات ويرتب مجلداتها…"):
-                records, ignored = prepare_uploads(((f.name, f.getvalue()) for f in uploaded), project, directory=directory)
+                store.require(store.actor(token), "edit")
+                records, ignored = prepare_uploads(((f.name, f.getvalue()) for f in uploaded), project,
+                                                   directory=directory, storage=store.storage)
                 if not records:
                     raise WorkspaceError("لم يُعثر على ملفات قابلة للإضافة في الاختيار.")
                 report = store.add_files(token, records, folder_id=folder, deduplicate=True)
@@ -699,3 +702,4 @@ def run_app():
 
 if __name__ == "__main__":
     run_app()
+

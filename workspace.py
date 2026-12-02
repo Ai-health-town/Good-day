@@ -142,10 +142,10 @@ def prepare_import(raw):
             if isinstance(item, dict) and "grid" in item:
                 item.setdefault("sheetData", item["grid"])
     result = blank_state()
-    limits = {"members": 2000, "projects": 1000, "stakeholders": 5000, "tasks": 20000, "files": 1000, "messages": 50000, "folders": 1000}
+    limits = {"members": 2000, "projects": 1000, "stakeholders": 5000, "tasks": 20000, "files": None, "messages": 50000, "folders": None}
     for name in COLLECTIONS:
         records = data.get(name, [])
-        if not isinstance(records, list) or len(records) > limits[name]:
+        if not isinstance(records, list) or (limits[name] is not None and len(records) > limits[name]):
             raise WorkspaceError("قائمة غير صالحة أو أكبر من الحد المسموح: " + name)
         seen = set()
         for original in records:
@@ -198,11 +198,9 @@ def prepare_import(raw):
                     raise WorkspaceError("صفحات مستند قديم غير صالحة.")
                 if "blob" in record:
                     try:
-                        binary = base64.b64decode(record["blob"], validate=True)
-                        if len(binary) > 8 * 1024 * 1024:
-                            raise ValueError()
+                        base64.b64decode(record["blob"], validate=True)
                     except (ValueError, TypeError):
-                        raise WorkspaceError("يوجد مرفق تالف أو أكبر من 8 ميجابايت.") from None
+                        raise WorkspaceError("يوجد مرفق تالف في النسخة.") from None
                 if "sheetData" in record and (not isinstance(record["sheetData"], list) or any(not isinstance(row, list) for row in record["sheetData"])):
                     raise WorkspaceError("بيانات جدول قديم غير صالحة.")
                 record.setdefault("legacy", not modern)
@@ -597,8 +595,6 @@ class Store:
                             raise ValueError("لنقل المجلد بين المشاريع استخدم نقل محتوى المشروع.")
                     candidate = state | {collection: [x for x in state[collection] if x["id"] != record["id"]] + [record]}
                     validate_filing(candidate)
-                    if collection == "files" and len(candidate["files"]) > 1000:
-                        raise ValueError("تجاوزت المكتبة الحد الأقصى وهو 1000 ملف.")
                 except ValueError as exc:
                     raise WorkspaceError(str(exc)) from None
             if collection == "files" and self.storage and record.get("blob"):
@@ -705,8 +701,6 @@ class Store:
 
     def add_files(self, token, records, *, folder_id="", deduplicate=False):
         """A whole upload batch is committed once or rolled back completely."""
-        if len(records) > 200:
-            raise WorkspaceError("ارفع حتى 200 ملف في الدفعة الواحدة.")
         staged = copy.deepcopy(records)
         if self.storage and staged:
             # Network uploads must not hold the workspace write lock. Originals
@@ -723,13 +717,15 @@ class Store:
                 raise WorkspaceError("المجلد المختار لم يعد موجودًا؛ حدّث الصفحة.")
             seen = {f["id"] for f in state["files"]}
             identities = {upload_identity(f) for f in state["files"]} if deduplicate else set()
+            projects = {p["id"] for p in state["projects"]}
+            folder_index = {(f["projectId"], f.get("parentId", ""), f["name"].casefold()): f for f in state["folders"]}
             added, skipped, new_folders = 0, 0, 0
             for record in staged:
                 if record.get("id") in seen or not record.get("id") or not record.get("title"):
                     raise WorkspaceError("يوجد ملف ناقص البيانات أو مكرر.")
                 seen.add(record["id"])
                 project = record.get("projectId")
-                if project not in {p["id"] for p in state["projects"]}:
+                if project not in projects:
                     raise WorkspaceError("اختر مشروعًا موجودًا لحفظ الملفات.")
                 if destination and destination["projectId"] != project:
                     raise WorkspaceError("المجلد المختار يتبع مشروعًا آخر.")
@@ -740,12 +736,13 @@ class Store:
                 except ValueError as exc:
                     raise WorkspaceError(str(exc)) from None
                 for name in parts:
-                    folder = next((f for f in state["folders"] if f.get("projectId") == project and
-                                   f.get("parentId", "") == parent and f["name"].casefold() == name.casefold()), None)
+                    folder_key = (project, parent, name.casefold())
+                    folder = folder_index.get(folder_key)
                     if folder is None:
                         folder = {"id": uid("dir_"), "name": name, "projectId": project, "parentId": parent,
                                   "version": 1, "updatedAt": now_iso(), "updatedBy": actor["member_id"]}
                         state["folders"].append(folder)
+                        folder_index[folder_key] = folder
                         new_folders += 1
                     parent = folder["id"]
                 record["folderId"] = parent
@@ -763,8 +760,6 @@ class Store:
                 validate_filing(state)
             except ValueError as exc:
                 raise WorkspaceError(str(exc)) from None
-            if len(state["files"]) > 1000:
-                raise WorkspaceError("تجاوزت المكتبة الحد الأقصى وهو 1000 ملف.")
             if added or new_folders:
                 self._save(conn, state, revision)
             return {"added": added, "skipped": skipped, "folders_added": new_folders}
@@ -830,8 +825,6 @@ class Store:
                         state[collection].append(record)
                 try:
                     validate_filing(state)
-                    if len(state["files"]) > 1000:
-                        raise ValueError("تجاوزت المكتبة الحد الأقصى وهو 1000 ملف.")
                 except ValueError as exc:
                     raise WorkspaceError(str(exc)) from None
                 self._save(conn, state, revision)
@@ -882,6 +875,16 @@ class Store:
                 raise WorkspaceError("أعد إعداد مخزن Neon للوصول إلى هذا الأصل؛ المحتوى المحرر ما زال محفوظًا.")
             return self.storage.download(record["object"])
         return b""
+
+    def file_download_url(self, token, file_id):
+        """Mint a private download only for a live session and existing file."""
+        state, _, _ = self._context_snapshot(token)
+        record = next((f for f in state["files"] if f["id"] == file_id), None)
+        if record is None:
+            raise WorkspaceError("الملف غير موجود.")
+        if not self.storage or not record.get("object"):
+            raise WorkspaceError("هذا الملف لا يملك أصلًا في المخزن الخاص.")
+        return self.storage.download_url(record["object"], record.get("originalName") or record["title"])
 
     def export_with_originals(self, token):
         state, _ = self.read(token)
@@ -1050,3 +1053,4 @@ def morning_brief(state):
     waiting = [t for t in pending if t.get("status") == "waiting_stakeholder"]
     focus = sorted(pending, key=lambda t: (0 if t.get("dueDate") and t["dueDate"] <= today else 1, list(PRIORITIES).index(t.get("priority", "medium")), t.get("dueDate") or "9999", t.get("dueTime") or "23:59"))[:3]
     return {"pending": pending, "overdue": overdue, "today": due, "waiting": waiting, "focus": focus}
+

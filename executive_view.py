@@ -39,8 +39,9 @@ CSS = """
 SCRIPT = """
 <script>
 (() => {
-  const roots = document.querySelectorAll('#gday-executive-display');
-  const root = roots[roots.length - 1];
+  // Fragment replacement can briefly retain the previous display in the DOM.
+  // Bind controls to the HTML component executing this script, not a sibling.
+  const root = document.currentScript?.parentElement?.querySelector('#gday-executive-display');
   if (!root) return;
   const slides = [...root.querySelectorAll('.ex-slide')];
   const playback = window.gdayExecutivePlayback || {index:0, paused:false, since:Date.now()};

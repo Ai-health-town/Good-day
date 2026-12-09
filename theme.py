@@ -17,6 +17,7 @@ header[data-testid=stHeader]{background:transparent;height:2.4rem;}
 /* The toolbar also contains the sidebar opener. Hide source actions only. */
 [data-testid=stToolbarActions],[data-testid=stAppDeployButton],
 #MainMenu,footer{display:none!important;}
+.st-key-gday_chrome_privacy{display:none!important;}
 [data-testid=stSidebarCollapseButton]{visibility:visible!important;opacity:1!important;}
 [data-testid=stSidebarCollapseButton] button,[data-testid=stExpandSidebarButton]{min-width:44px;min-height:44px;}
 [data-testid=stExpandSidebarButton]{background:#fff;border:1px solid #dfe4e9;border-radius:10px;color:var(--mint);padding:.35rem .65rem;gap:.35rem;box-shadow:0 2px 9px #1025210c;}
@@ -96,8 +97,41 @@ button[kind=primary]:hover,button[kind=primaryFormSubmit]:hover{background:#096b
 """
 
 
+CHROME_PRIVACY = """
+<script>
+(() => {
+  // Presentation only. Source confidentiality requires a private repository;
+  // this does not replace Streamlit/GitHub's existing authorization checks.
+  const styleId = 'gday-cloud-chrome-privacy';
+  const install = (doc) => {
+    if (doc.getElementById(styleId)) return;
+    const style = doc.createElement('style');
+    style.id = styleId;
+    style.textContent = '[data-testid="manage-app-button"]{display:none!important;}';
+    (doc.head || doc.documentElement).appendChild(style);
+  };
+  install(document);
+  // Community Cloud renders its management button outside the app iframe.
+  // Touch only the same-origin Cloud shell that directly hosts this app.
+  // CSS handles later React renders without observers, timers or reruns.
+  if (window.parent !== window) {
+    try {
+      const parentDoc = window.parent.document;
+      const frame = parentDoc.querySelector('iframe[title="streamlitApp"]');
+      if (frame && frame.contentWindow === window) install(parentDoc);
+    } catch (_) {
+      // Cross-origin embeds keep the browser's normal isolation intact.
+    }
+  }
+})();
+</script>
+"""
+
+
 def inject():
     st.markdown(CSS, unsafe_allow_html=True)
+    with st.container(key="gday_chrome_privacy"):
+        st.html(CHROME_PRIVACY, unsafe_allow_javascript=True)
 
 
 def safe(text):
@@ -114,3 +148,4 @@ def panel(title, sub=""):
 
 def empty(title, subtitle):
     st.markdown(f'<div class="empty-box"><h3>{safe(title)}</h3><p>{safe(subtitle)}</p></div>', unsafe_allow_html=True)
+

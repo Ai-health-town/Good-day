@@ -29,7 +29,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 ZONE = ZoneInfo("Asia/Riyadh")
 STATUSES = {"todo": "جديدة", "in_progress": "قيد العمل", "waiting_stakeholder": "بانتظار رد", "done": "مكتملة"}
 PRIORITIES = {"urgent": "عاجلة", "high": "مرتفعة", "medium": "عادية", "normal": "منخفضة"}
-ROLES = {"admin": "مدير النظام", "manager": "مشرف الفريق", "member": "عضو", "file_manager": "عضو مع حذف الملفات", "viewer": "مشاهد", "agent": "مساعد ذكي"}
+ROLES = {"admin": "مدير النظام", "manager": "مشرف الفريق", "member": "عضو", "file_manager": "عضو مع حذف الملفات", "viewer": "مشاهد", "executive_viewer": "مشاهد تنفيذي", "agent": "مساعد ذكي"}
 COLLECTIONS = ("members", "projects", "stakeholders", "tasks", "files", "messages", "folders")
 MAX_BACKUP = 30 * 1024 * 1024
 

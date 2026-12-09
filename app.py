@@ -614,11 +614,28 @@ def main():
         cookies.set(COOKIE, pending, key="remember_gday_cookie", expires_at=datetime.now(timezone.utc) + timedelta(days=REMEMBER_DAYS), secure=(st.context.url or "").startswith("https:"), same_site="strict", path="/")
     if not token and not st.session_state.get("block_cookie") and cookies is not None:
         token = cookies.get(COOKIE)
+    if st.query_params.get("view") == "executive":
+        from executive_ui import render_display
+        from executive_view import CSS as EXECUTIVE_CSS
+        st.html(EXECUTIVE_CSS)
+        try:
+            store.actor(token)
+        except Forbidden:
+            st.caption("المرصد التنفيذي · عرض للقراءة فقط")
+            login_page(store)
+            return
+        st.session_state["token"] = token
+        render_display(store, token)
+        return
     try:
         full_state, revision, actor = store.context(token)
     except Forbidden:
         st.session_state.pop("token", None); login_page(store); return
     st.session_state["token"] = token
+    if actor["role"] == "executive_viewer":
+        from executive_ui import render_display
+        render_display(store, token)
+        return
     target_page = st.session_state.pop("navigate_to", None)
     if target_page: st.session_state["navigation"] = target_page
     with st.sidebar:
@@ -626,7 +643,8 @@ def main():
         st.caption("مساحة واحدة. فريق متصل.")
         st.divider()
         st.markdown('<div class="section-label">WORKSPACE / مساحة العمل</div>', unsafe_allow_html=True)
-        pages = PAGES + (["الأعضاء", "الربط والتخزين", "سجل النشاط"] if actor["role"] == "admin" else [])
+        from executive import ExecutiveStore, PAGE as EXECUTIVE_PAGE
+        pages = PAGES + ([EXECUTIVE_PAGE] if ExecutiveStore.can_manage(actor) else []) + (["الأعضاء", "الربط والتخزين", "سجل النشاط"] if actor["role"] == "admin" else [])
         if st.session_state.get("navigation") not in pages:
             st.session_state["navigation"] = PAGES[0]
         page = st.radio("القائمة الرئيسية", pages, key="navigation", label_visibility="collapsed")
@@ -672,6 +690,9 @@ def main():
     elif page == "التقارير": reports_page(store, token, state, actor)
     elif page == "الأعضاء": members_page(store, token, full_state, actor)
     elif page == "سجل النشاط": activity_page(store, token)
+    elif page == "الشاشة التنفيذية":
+        from executive_ui import settings_page
+        settings_page(store, token, actor)
     elif page == "الربط والتخزين":
         from ai_ui import cloud_page
         cloud_page(store, token, full_state, revision, actor, setting)

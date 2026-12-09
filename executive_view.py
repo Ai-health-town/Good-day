@@ -13,7 +13,7 @@ CSS = """
 .gday-exec *{box-sizing:border-box;}
 .ex-top{display:flex;align-items:center;justify-content:space-between;gap:1.5rem;margin-bottom:1.4rem;}
 .ex-brand{display:flex;gap:.8rem;align-items:center;}.ex-logo{height:48px;width:48px;display:grid;place-items:center;border-radius:14px;background:linear-gradient(130deg,#31c8ac,#0a817c);font-size:25px;font-weight:700;color:white;}
-.ex-brand b{font-size:24px;letter-spacing:-1px;}.ex-brand small{display:block;font-size:14px;color:var(--ex-muted);letter-spacing:.8px;}
+.ex-brand b{font-size:24px;letter-spacing:-1px;}.ex-logo,.ex-brand b,.ex-brand small{direction:ltr;}.ex-brand small{display:block;font-size:14px;color:var(--ex-muted);letter-spacing:.8px;}
 .ex-tools{display:flex;align-items:center;gap:.6rem;}.ex-tool{border:1px solid var(--ex-line);background:white;color:#315252;padding:.5rem .9rem;border-radius:10px;font-family:inherit;font-size:14px;cursor:pointer;}.ex-tool:hover{border-color:#078b7a;}.ex-tool:focus-visible{outline:3px solid #20b99f;outline-offset:2px;}
 .ex-clock{font-size:14px;color:#597076;text-align:left;}.ex-clock strong{display:block;font-size:21px;color:#203c42;font-variant-numeric:tabular-nums;}
 .ex-hero{display:flex;justify-content:space-between;align-items:center;gap:2rem;padding:1.6rem 2rem;border-radius:22px;background:linear-gradient(120deg,#251d33,#193e43 75%,#15534b);color:white;position:relative;overflow:hidden;}
@@ -28,7 +28,9 @@ CSS = """
 .ex-week{margin-top:1rem;}.ex-bars{display:flex;gap:.8rem;align-items:flex-end;height:125px;direction:ltr;}.ex-bar-col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:5px;height:100%;font-size:13px;color:#70868e;}.ex-bar{width:70%;max-width:40px;background:linear-gradient(#25bfa6,#0a7c75);border-radius:5px 5px 0 0;min-height:2px;}.ex-bar-col strong{font-size:14px;color:#244a4d;}.ex-empty{padding:1.2rem;text-align:center;color:#7a8d95;font-size:15px;background:#f6f9f9;border-radius:12px;}
 .ex-slide[hidden]{display:none!important;}.ex-extra-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;}.ex-manual{font-size:13px;color:#8b7b63;}.ex-source{font-size:14px;color:#6e858c;overflow-wrap:anywhere;}.ex-updates{line-height:2;font-size:18px;color:#34535b;white-space:pre-wrap;}.ex-upcoming{padding:.7rem 0;border-bottom:1px solid #edf1f2;font-size:16px;}.ex-upcoming:last-child{border:0;}.ex-upcoming small{display:block;font-size:14px;color:#82929a;}
 .ex-bottom{display:flex;justify-content:space-between;align-items:center;gap:1rem;margin-top:1rem;padding:.5rem .2rem;font-size:14px;color:#7b8d96;}.ex-pager{display:flex;align-items:center;gap:.6rem;}.ex-page-label{font-size:14px;color:#52717a;}
+.ex-pager[hidden]{display:none!important;}
 @media(min-width:1600px){.ex-panel{padding:1.5rem 1.8rem;}.ex-project{margin:1.3rem 0 1.6rem;}.ex-donut{width:170px;height:170px;}.ex-hero{padding:2rem 2.3rem;}}
+@media(min-width:1001px) and (max-height:1000px){.stMainBlockContainer{padding:.65rem 2.1rem!important;}.ex-top{margin-bottom:.7rem;}.ex-hero{padding:1rem 1.6rem;}.ex-hero h1{font-size:30px!important;margin-bottom:.25rem!important;}.ex-kpis{margin:.8rem 0;gap:.8rem;}.ex-kpi{padding:.7rem 1.2rem;}.ex-number{font-size:36px;line-height:1.35;}.ex-panel{padding:.9rem 1.3rem;}.ex-panel h2{margin-bottom:.6rem!important;}.ex-project{margin:.6rem 0 .8rem;}.ex-track{margin:.45rem 0;}.ex-donut{height:120px;width:120px;}.ex-week{margin-top:.8rem;}.ex-bars{height:90px;}.ex-empty{padding:.8rem;}.ex-bottom{margin-top:.65rem;}}
 @media(max-width:1000px){.ex-grid{grid-template-columns:1fr;}.ex-kpis{grid-template-columns:repeat(2,1fr);}.ex-extra-grid{grid-template-columns:repeat(2,1fr);}.ex-top{flex-wrap:wrap;}.ex-hero{padding:1.4rem;}.ex-clock{display:none;}}
 @media(max-width:620px){.stMainBlockContainer{padding:1rem!important;}.ex-kpis{gap:.6rem;}.ex-kpi{padding:1rem;}.ex-hero{display:block;}.ex-live{display:inline-block;margin-top:1rem;}.ex-brand small{font-size:13px;}.ex-tools{width:100%;}.ex-extra-grid{grid-template-columns:1fr;}.ex-bottom{align-items:flex-start;flex-direction:column;}}
 </style>
@@ -60,11 +62,18 @@ SCRIPT = """
   root.querySelector('[data-ex-next]').onclick = () => step(1);
   root.querySelector('[data-ex-prev]').onclick = () => step(-1);
   pause.onclick = () => {playback.paused = !playback.paused; playback.since = Date.now(); paint();};
-  root.querySelector('[data-ex-fullscreen]').onclick = async () => {
+  const fullscreen = root.querySelector('[data-ex-fullscreen]');
+  let screenDocument = document;
+  // Community Cloud hosts the app in a same-origin frame. Expand the full
+  // host page so browser chrome and the frame both follow the same session.
+  try {if (window.parent.document.fullscreenEnabled) screenDocument = window.parent.document;} catch (_) {}
+  fullscreen.onclick = async () => {
     try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch (_) { /* The display remains usable when full screen is unavailable. */ }
+      if (screenDocument.fullscreenElement) await screenDocument.exitFullscreen();
+      else await screenDocument.documentElement.requestFullscreen();
+      fullscreen.textContent = screenDocument.fullscreenElement ? 'إنهاء ملء الشاشة' : 'ملء الشاشة';
+      fullscreen.removeAttribute('title');
+    } catch (_) {fullscreen.title = 'المتصفح لا يسمح بملء الشاشة حاليًا';}
   };
   const clock = new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true});
   const calendar = new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',calendar:'gregory',weekday:'long',day:'numeric',month:'long',year:'numeric'});
@@ -170,5 +179,5 @@ def display_html(snapshot):
   <section class="ex-hero"><div><span class="ex-kicker">نظرة القيادة</span><h1>{esc(snapshot['title'])}</h1><p>{esc(snapshot['subtitle'])}</p></div><span class="ex-live" data-ex-live>مباشر · تحديث كل ٣٠ ثانية</span></section>
   <section class="ex-kpis">{kpis}</section>
   <section aria-label="محتوى الشاشة التنفيذية">{deck}</section>
-  <footer class="ex-bottom"><span>للقراءة فقط · آخر مزامنة {checked} بتوقيت الرياض</span><div class="ex-pager" data-ex-paging><button class="ex-tool" data-ex-prev>السابق</button><span class="ex-page-label" data-ex-page></span><button class="ex-tool" data-ex-next>التالي</button><button class="ex-tool" data-ex-pause>إيقاف التنقل</button></div></footer>
+  <div class="ex-bottom" role="contentinfo"><span>للقراءة فقط · آخر مزامنة {checked} بتوقيت الرياض</span><div class="ex-pager" data-ex-paging><button class="ex-tool" data-ex-prev>السابق</button><span class="ex-page-label" data-ex-page></span><button class="ex-tool" data-ex-next>التالي</button><button class="ex-tool" data-ex-pause>إيقاف التنقل</button></div></div>
 </main>''' + SCRIPT
